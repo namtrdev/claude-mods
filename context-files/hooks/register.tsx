@@ -97,17 +97,6 @@ export const register: Register = (on, options) => {
 
     const ui = $.ui.resolve(e)
     const { Box, Button, Text } = ui
-    const rest = await next(e)
-    const stack = (band: unknown) =>
-      rest && rest.type !== 'engine' ? (
-        <Box flexDirection="column" gap={2}>
-          {rest}
-          <Box height={0.1} backgroundColor="#3a3f4b" />
-          {band}
-        </Box>
-      ) : (
-        band
-      )
     const hasSvg = ui.Svg !== undefined
     const [loaded, lazy, open] = [await read($, files), await read($, nested), await read($, isExpanded)]
     const list = [...loaded, ...lazy.filter(one => !loaded.some(f => f.path === one.path))]
@@ -136,21 +125,21 @@ export const register: Register = (on, options) => {
     )
 
     if (!open) {
-      return stack(
-        <Box gap={2}>
+      return (
+        <Box gap={2} paddingY={0.8}>
           {toggle}
           <Text bold>CONTEXT</Text>
           <Text dimColor>{summary}</Text>
           <Box>{stacked(Math.max(8, Math.min(24, cols - 50)))}</Box>
-        </Box>,
+        </Box>
       )
     }
 
     const bar = Math.max(10, Math.min(30, cols - 30))
 
-    return stack(
+    return (
       <Box flexDirection="column" gap={1}>
-        <Box gap={2}>
+        <Box gap={2} paddingY={0.8}>
           {toggle}
           <Text bold>CONTEXT</Text>
           <Text dimColor>{summary}</Text>
@@ -197,7 +186,7 @@ export const register: Register = (on, options) => {
               })}
           </Box>
         ))}
-      </Box>,
+      </Box>
     )
   })
 }

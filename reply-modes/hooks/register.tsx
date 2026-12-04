@@ -82,22 +82,11 @@ export const register: Register = (on, options) => {
     }
     const ui = $.ui.resolve(e)
     const { Box, Button, Text } = ui
-    const rest = await next(e)
-    const stack = (band: unknown) =>
-      rest && rest.type !== 'engine' ? (
-        <Box flexDirection="column" gap={2}>
-          {rest}
-          <Box height={0.1} backgroundColor="#3a3f4b" />
-          {band}
-        </Box>
-      ) : (
-        band
-      )
     const hasSvg = ui.Svg !== undefined
     const current = await read($, mode)
 
-    return stack(
-      <Box gap={2}>
+    return (
+      <Box gap={2} paddingY={0.8}>
         <Text bold>MODE</Text>
         {MODES.map(one => (
           <Box gap={1}>
@@ -109,7 +98,7 @@ export const register: Register = (on, options) => {
             />
           </Box>
         ))}
-      </Box>,
+      </Box>
     )
   })
 }

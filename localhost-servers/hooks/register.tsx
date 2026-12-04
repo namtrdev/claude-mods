@@ -212,17 +212,6 @@ export const register: Register = on => {
     }
 
     const { Box, Button, Text } = $.ui.resolve(e)
-    const rest = await next(e)
-    const stack = (band: unknown) =>
-      rest && rest.type !== 'engine' ? (
-        <Box flexDirection="column" gap={2}>
-          {rest}
-          <Box height={0.1} backgroundColor="#3a3f4b" />
-          {band}
-        </Box>
-      ) : (
-        band
-      )
     const [list, open, load] = [await read($, servers), await read($, isExpanded), await read($, sys)]
     const summary = list.length === 0 ? 'no servers listening' : `${list.length} listening`
     const stats = `CPU ${Math.round(load.cpu)}% · RAM ${load.ramUsed.toFixed(1)}/${load.ramTotal.toFixed(0)} GB · GPU ${
@@ -238,22 +227,22 @@ export const register: Register = on => {
     )
 
     if (!open) {
-      return stack(
-        <Box gap={2}>
+      return (
+        <Box gap={2} paddingY={0.8}>
           {toggle}
           <Text bold>SERVERS</Text>
           <Text dimColor>{summary}</Text>
           <Text dimColor>{stats}</Text>
           <Text color="#7dff9a">{list.map(s => `:${s.port}`).join(' ')}</Text>
-        </Box>,
+        </Box>
       )
     }
 
     const sessions = [...new Set(list.map(s => s.session ?? ''))].sort()
 
-    return stack(
+    return (
       <Box flexDirection="column" gap={1}>
-        <Box gap={2}>
+        <Box gap={2} paddingY={0.8}>
           {toggle}
           <Text bold>SERVERS</Text>
           <Text dimColor>{summary}</Text>
@@ -313,7 +302,7 @@ export const register: Register = on => {
             )
           })}
         </Box>
-      </Box>,
+      </Box>
     )
   })
 }

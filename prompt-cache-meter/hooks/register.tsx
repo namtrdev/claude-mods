@@ -77,17 +77,6 @@ export const register: Register = (on, options) => {
     }
     const ui = $.ui.resolve(e)
     const { Box, Button, Text } = ui
-    const rest = await next(e)
-    const stack = (band: unknown) =>
-      rest && rest.type !== 'engine' ? (
-        <Box flexDirection="column" gap={2}>
-          {rest}
-          <Box height={0.1} backgroundColor="#3a3f4b" />
-          {band}
-        </Box>
-      ) : (
-        band
-      )
     const before = await read($, prev)
     const sum = await read($, total)
     const span = await read($, ttl)
@@ -98,7 +87,7 @@ export const register: Register = (on, options) => {
     const expiring = warn && at !== 0 && left > 0 && left <= WARN_MS
     const dropped = warn && before !== null && hit(before) - hit(turn) >= DROP_POINTS
 
-    return stack(
+    return (
       <Box flexDirection="column" gap={1}>
         <Box gap={2}>
           <Box gap={1}>
@@ -119,7 +108,7 @@ export const register: Register = (on, options) => {
           )}
         </Box>
         {options.showCacheClock !== false && (
-          <Box gap={2}>
+          <Box gap={2} paddingY={0.8}>
             <Box gap={1}>
               {hasSvg && icon(ui, 'timer', left > 0 ? '#7dff9a' : '#9ca3af', '')}
               <Text color={expiring ? 'yellow' : left > 0 ? 'green' : undefined} dimColor={left <= 0}>
@@ -141,7 +130,7 @@ export const register: Register = (on, options) => {
             ))}
           </Box>
         )}
-      </Box>,
+      </Box>
     )
   })
 }
