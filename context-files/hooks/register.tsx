@@ -156,6 +156,15 @@ const scan = async ($: Scan & StateHost) => {
   }
 }
 
+// The same look-up as at the start of a session and after each turn, run on demand.
+const refresh = async ($: Scan & StateHost) => {
+  const found = await discover($)
+  if (found.length > 0) {
+    await update($, files, prev => merge(prev, found))
+  }
+  await scan($)
+}
+
 type Node = { name: string; kids: Map<string, Node>; files: Loaded[] }
 
 const tidy = (path: string) => path.replace(/^\/(?:Users|home)\/[^/]+/, '~')
@@ -316,6 +325,7 @@ export const register: Register = (on, options) => {
     const summary =
       list.length === 0 ? 'no instruction files loaded yet' : `${list.length} files · ~${tokens(total)} tok`
 
+    const refreshButton = <Button key="refresh" label="↻" onPress={() => refresh($)} />
     const toggle = (
       <Box gap={1}>
         {hasSvg && icon(ui, open ? 'chevron-down' : 'chevron-right', '#9ca3af', '')}
@@ -358,20 +368,22 @@ export const register: Register = (on, options) => {
 
     if (!open) {
       return (
-        <Box gap={2} paddingY={0.8}>
+        <Box gap={2} paddingY={0.8} paddingX={0.5}>
           {toggle}
           <Text bold>CONTEXT</Text>
           <Text dimColor>{summary}</Text>
+          {refreshButton}
         </Box>
       )
     }
 
     return (
-      <Box flexDirection="column" gap={1}>
+      <Box flexDirection="column" gap={1} paddingX={0.5}>
         <Box gap={2} paddingY={0.8}>
           {toggle}
           <Text bold>CONTEXT</Text>
           <Text dimColor>{summary}</Text>
+          {refreshButton}
         </Box>
         {groups.length > 0 && (
           <Box flexDirection="column" gap={1}>
