@@ -1,6 +1,6 @@
 {
   "name": "localhost-servers",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Band listing the localhost dev servers running now, with the Claude Code session that owns each.",
   "types": "./types/index.d.ts",
   "author": {

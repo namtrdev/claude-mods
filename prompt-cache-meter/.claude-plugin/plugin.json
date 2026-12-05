@@ -1,6 +1,6 @@
 {
   "name": "prompt-cache-meter",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Band showing token usage, prompt-cache hit ratio, expiry countdown and cache warnings.",
   "types": "./types/index.d.ts",
   "author": {

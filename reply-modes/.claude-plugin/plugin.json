@@ -1,6 +1,6 @@
 {
   "name": "reply-modes",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Reply modes (short, detail, ask-me, critique) as commands and a band above the prompt.",
   "types": "./types/index.d.ts",
   "author": {
