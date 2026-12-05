@@ -86,7 +86,7 @@ export const register: Register = (on, options) => {
     const current = await read($, mode)
 
     return (
-      <Box gap={2} paddingY={0.8}>
+      <Box gap={2} paddingY={0.8} paddingX={0.5}>
         <Text bold>MODE</Text>
         {MODES.map(one => (
           <Box gap={1}>

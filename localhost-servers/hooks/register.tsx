@@ -241,7 +241,7 @@ export const register: Register = on => {
     const sessions = [...new Set(list.map(s => s.session ?? ''))].sort()
 
     return (
-      <Box flexDirection="column" gap={1}>
+      <Box flexDirection="column" gap={1} paddingX={0.5}>
         <Box gap={2} paddingY={0.8}>
           {toggle}
           <Text bold>SERVERS</Text>

@@ -88,7 +88,7 @@ export const register: Register = (on, options) => {
     const dropped = warn && before !== null && hit(before) - hit(turn) >= DROP_POINTS
 
     return (
-      <Box flexDirection="column" gap={1}>
+      <Box flexDirection="column" paddingX={0.5}>
         <Box gap={2}>
           <Box gap={1}>
             {ui.Svg !== undefined && icon(ui, 'gauge', '#9ca3af', '')}
