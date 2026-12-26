@@ -22,3 +22,5 @@ STOP and TERMINATE first check that the pid still runs the command that was list
 ## License
 
 MIT, Copyright (c) 2026 Jackie.
+
+Icons: Lucide (ISC). See THIRD_PARTY_NOTICES.md.

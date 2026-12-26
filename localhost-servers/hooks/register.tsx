@@ -1,6 +1,8 @@
 import { atom, read, update } from 'claude-code'
 import type { Register } from 'claude-code'
 
+import { icon } from './icons'
+
 import type { Server, Sys } from '../types'
 
 const servers = atom({ plugin: 'localhost-servers', key: 'servers' } as const, [])
@@ -89,7 +91,6 @@ function label(cmd: string) {
 }
 
 // Cells are sized by Box width, not by padding: the desktop surface draws a proportional font.
-const clip = (text: string, width: number) => (text.length > width ? `${text.slice(0, width - 1)}…` : text)
 
 // "~/Desktop/journey/portfolio/web" -> "…/portfolio/web"
 function shortPath(path: string) {
@@ -97,14 +98,17 @@ function shortPath(path: string) {
   return parts.length <= 2 ? path : `…/${parts.slice(-2).join('/')}`
 }
 
-const COLS = [
+// Every column but PROCESS has a fixed width, and so has the ACTION cell. PROCESS takes what is left of the
+// band, so a row always fills it and a long command is cut with an ellipsis.
+const COLS: { name: string; width?: number }[] = [
   { name: 'PORT', width: 9 },
-  { name: 'PROCESS', width: 26 },
+  { name: 'PROCESS' },
   { name: 'PID', width: 10 },
   { name: 'UPTIME', width: 12 },
   { name: 'CPU', width: 8 },
   { name: 'RAM', width: 10 },
 ]
+const ACTION_WIDTH = 26
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
@@ -211,7 +215,20 @@ export const register: Register = on => {
       return next(e)
     }
 
-    const { Box, Button, Text } = $.ui.resolve(e)
+    const ui = $.ui.resolve(e)
+    const { Box, Button, Text } = ui
+    const hasSvg = ui.Svg !== undefined
+    const cell = (c: (typeof COLS)[number], child: unknown) => (
+      <Box
+        key={c.name}
+        width={c.width}
+        flexGrow={c.width === undefined ? 1 : 0}
+        flexShrink={c.width === undefined ? 1 : 0}
+        overflow="hidden"
+      >
+        {child}
+      </Box>
+    )
     const [list, open, load] = [await read($, servers), await read($, isExpanded), await read($, sys)]
     const summary = list.length === 0 ? 'no servers listening' : `${list.length} listening`
     const stats = `CPU ${Math.round(load.cpu)}% · RAM ${load.ramUsed.toFixed(1)}/${load.ramTotal.toFixed(0)} GB · GPU ${
@@ -219,11 +236,14 @@ export const register: Register = on => {
     }`
 
     const toggle = (
-      <Button
-        key="toggle"
-        label={open ? '▾ Collapse' : '▸ Expand  '}
-        onPress={() => update($, isExpanded, () => !open)}
-      />
+      <Box gap={1}>
+        {hasSvg && icon(ui, open ? 'chevron-down' : 'chevron-right', '#9ca3af', '')}
+        <Button
+          key="toggle"
+          label={hasSvg ? (open ? 'Collapse' : 'Expand  ') : open ? '▾ Collapse' : '▸ Expand  '}
+          onPress={() => update($, isExpanded, () => !open)}
+        />
+      </Box>
     )
 
     if (!open) {
@@ -259,39 +279,36 @@ export const register: Register = on => {
                   </Text>
                 </Box>
                 <Box paddingBottom={1}>
-                  {COLS.map(c => (
-                    <Box key={c.name} width={c.width} flexShrink={0}>
+                  {COLS.map(c =>
+                    cell(
+                      c,
                       <Text dimColor bold>
                         {c.name}
-                      </Text>
-                    </Box>
-                  ))}
-                  <Text dimColor bold>
-                    ACTION
-                  </Text>
+                      </Text>,
+                    ),
+                  )}
+                  <Box width={ACTION_WIDTH} flexShrink={0}>
+                    <Text dimColor bold>
+                      ACTION
+                    </Text>
+                  </Box>
                 </Box>
                 <Box flexDirection="column" gap={1}>
                   {group.map(s => (
                     <Box key={`${s.pid}:${s.port}`} alignItems="center" hover={{ backgroundColor: '#2b3140' }}>
-                      <Box width={COLS[0]!.width} flexShrink={0}>
-                        <Text bold color={s.scope === 'local' ? '#7dff9a' : '#ffe066'}>{`:${s.port}`}</Text>
-                      </Box>
-                      <Box width={COLS[1]!.width} flexShrink={0}>
-                        <Text>{clip(label(s.cmd), COLS[1]!.width - 1)}</Text>
-                      </Box>
-                      <Box width={COLS[2]!.width} flexShrink={0}>
-                        <Text>{String(s.pid)}</Text>
-                      </Box>
-                      <Box width={COLS[3]!.width} flexShrink={0}>
-                        <Text>{s.up}</Text>
-                      </Box>
-                      <Box width={COLS[4]!.width} flexShrink={0}>
-                        <Text>{`${s.cpu.toFixed(1)}%`}</Text>
-                      </Box>
-                      <Box width={COLS[5]!.width} flexShrink={0}>
-                        <Text>{s.mem >= 1024 ? `${(s.mem / 1024).toFixed(1)} GB` : `${Math.round(s.mem)} MB`}</Text>
-                      </Box>
-                      <Box gap={1}>
+                      {cell(
+                        COLS[0]!,
+                        <Text bold color={s.scope === 'local' ? '#7dff9a' : '#ffe066'}>{`:${s.port}`}</Text>,
+                      )}
+                      {cell(COLS[1]!, <Text wrap="truncate">{label(s.cmd)}</Text>)}
+                      {cell(COLS[2]!, <Text>{String(s.pid)}</Text>)}
+                      {cell(COLS[3]!, <Text>{s.up}</Text>)}
+                      {cell(COLS[4]!, <Text>{`${s.cpu.toFixed(1)}%`}</Text>)}
+                      {cell(
+                        COLS[5]!,
+                        <Text>{s.mem >= 1024 ? `${(s.mem / 1024).toFixed(1)} GB` : `${Math.round(s.mem)} MB`}</Text>,
+                      )}
+                      <Box width={ACTION_WIDTH} flexShrink={0} gap={1}>
                         <Button key={`stop:${s.pid}`} label="STOP" onPress={() => signal($, s, 'TERM')} />
                         <Button key={`kill:${s.pid}`} label="TERMINATE" onPress={() => signal($, s, 'KILL')} />
                       </Box>
