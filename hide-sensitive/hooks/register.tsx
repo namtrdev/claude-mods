@@ -480,7 +480,7 @@ type Item = { label: string; original: string }
 // The person's choices from the manifest's userConfig; register() fills it in.
 let cfg = { keys: true, email: true, phone: true, card: true, extra: [] as RegExp[] }
 
-const find = (text: string): Hit[] => {
+const search = (text: string): Hit[] => {
   const hits: Hit[] = []
   const add = (re: RegExp, label: string, ok: (s: string) => boolean = () => true) => {
     for (const m of text.matchAll(re)) {
@@ -536,6 +536,32 @@ const find = (text: string): Hit[] => {
     }
   }
   return out
+}
+
+// A row is drawn again on every scroll, resize and redraw, with the same text each time: keep what was found in it.
+// Bounded by entries and by characters, oldest use out first. Memory only, like the vault below.
+const FOUND_ENTRIES = 500
+const FOUND_CHARS = 4_000_000
+const found = new Map<string, readonly Hit[]>()
+let foundChars = 0
+
+const find = (text: string): readonly Hit[] => {
+  const had = found.get(text)
+  if (had !== undefined) {
+    found.delete(text)
+    found.set(text, had)
+    return had
+  }
+  const hits = search(text)
+  if (text.length > FOUND_CHARS) return hits
+  found.set(text, hits)
+  foundChars += text.length
+  for (const oldest of found.keys()) {
+    if (found.size <= FOUND_ENTRIES && foundChars <= FOUND_CHARS) break
+    found.delete(oldest)
+    foundChars -= oldest.length
+  }
+  return hits
 }
 
 const mask = (text: string) => {
@@ -732,16 +758,16 @@ export const register: Register = (on, options) => {
       )
     }
 
-    const found = [...e.props.text.matchAll(PLACEHOLDER)]
-    if (found.length === 0) {
+    const marks = [...e.props.text.matchAll(PLACEHOLDER)]
+    if (marks.length === 0) {
       return next(e)
     }
     const kept = vault.get(e.props.text) ?? vault.get(e.props.text.trim())
     const items: Item[] =
-      kept !== undefined && kept.length === found.length ? kept : found.map(m => ({ label: m[1], original: '' }))
+      kept !== undefined && kept.length === marks.length ? kept : marks.map(m => ({ label: m[1], original: '' }))
     const segs: Seg[] = []
     let at = 0
-    found.forEach((m, i) => {
+    marks.forEach((m, i) => {
       segs.push({ plain: e.props.text.slice(at, m.index) })
       segs.push({ label: items[i].label, original: items[i].original || undefined })
       at = m.index! + m[0].length
