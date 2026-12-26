@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { Register } from 'claude-code'
+import type { EngineInterface, Register } from 'claude-code'
 
 import { icon } from './icons'
 
@@ -27,21 +27,40 @@ const hit = (u: TurnUse) => {
   return all === 0 ? 0 : Math.round((u.read / all) * 100)
 }
 
-export const register: Register = (on, options) => {
-  let timer: { cancel: () => void } | undefined
+type Host = Pick<EngineInterface, 'state' | 'clock' | 'ui'>
 
+let timer: { cancel: () => void } | undefined
+
+const stopClock = () => {
+  timer?.cancel()
+  timer = undefined
+}
+
+// Counts down once a second while the cache is warm. When it goes cold nothing on screen changes any more, so the
+// clock stops itself there; a finished turn or a longer lifetime starts it again.
+const startClock = ($: Host) => {
+  stopClock()
+  const mine = $.clock.every(1000, async () => {
+    const at = await read($, lastAt)
+    const left = at === 0 ? 0 : at + TTL_MS[await read($, ttl)] - (await $.clock.now())
+    if (left <= 0) {
+      mine.cancel()
+      if (timer === mine) timer = undefined
+    }
+    if (at === 0) return
+    $.ui.status(left > 0 ? `cache warm ${clock(left)}` : 'cache cold')
+    $.ui.invalidate('ui.render')
+  })
+  timer = mine
+}
+
+export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     if ((await read($, lastAt)) === 0) {
       await update($, ttl, () => (options.defaultTtl === '1h' ? '1h' : '5m'))
     }
-    timer?.cancel()
-    timer = $.clock.every(1000, async () => {
-      const at = await read($, lastAt)
-      if (at === 0 || options.showCacheClock === false) return
-      const left = at + TTL_MS[await read($, ttl)] - (await $.clock.now())
-      $.ui.status(left > 0 ? `cache warm ${clock(left)}` : 'cache cold')
-      $.ui.invalidate('ui.render')
-    })
+    stopClock()
+    if (options.showCacheClock !== false) startClock($)
 
     return next(e)
   })
@@ -65,6 +84,7 @@ export const register: Register = (on, options) => {
         read: sum.read + use.read,
         write: sum.write + use.write,
       }))
+      if (options.showCacheClock !== false) startClock($)
     }
 
     return next(e)
@@ -124,7 +144,10 @@ export const register: Register = (on, options) => {
                 <Button
                   key={`ttl-${one}`}
                   label={hasSvg ? NAME[one] : span === one ? `● ${NAME[one]}` : `○ ${NAME[one]}`}
-                  onPress={() => update($, ttl, () => one)}
+                  onPress={async () => {
+                    await update($, ttl, () => one)
+                    startClock($)
+                  }}
                 />
               </Box>
             ))}
