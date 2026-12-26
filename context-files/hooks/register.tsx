@@ -94,74 +94,127 @@ const discover = async ($: Host): Promise<Loaded[]> => {
 }
 
 type ToolUse = { tool: string; input: Record<string, unknown>; text?: string; isError?: boolean; agentId?: string }
-type Message = { toolUses: readonly ToolUse[] }
+type Message = { toolUses: readonly ToolUse[]; uuid?: string }
+type Range = { last?: number; after?: string; agentId?: string }
 type StateHost = Parameters<typeof update>[0]
 type Scan = Host & {
   session: Host['session'] & {
-    messages: (args?: { last?: number; agentId?: string }) => Promise<readonly Message[] | { deny: string }>
+    messages: (args?: Range) => Promise<readonly Message[] | { deny: string }>
   }
 }
 
-const messagesOf = async ($: Scan, agentId?: string): Promise<readonly Message[]> => {
+// Undefined when the conversation cannot be read, or the row to read on from is gone.
+const messagesOf = async ($: Scan, range: Range): Promise<readonly Message[] | undefined> => {
   try {
-    const rows = await $.session.messages(agentId === undefined ? { last: 600 } : { agentId, last: 600 })
-    return 'deny' in rows ? [] : rows
+    const rows = await $.session.messages(range)
+    return 'deny' in rows ? undefined : rows
   } catch {
-    return []
+    return undefined
   }
 }
 
-const scanTranscript = async ($: Scan): Promise<Loaded[]> => {
-  const out = new Map<string, Loaded>()
-  const dirs = new Set<string>()
-  const agents = new Set<string>()
-  const take = async (rows: readonly Message[]) => {
-    for (const row of rows) {
-      for (const use of row.toolUses ?? []) {
-        if (use.agentId !== undefined) agents.add(use.agentId)
-        const file = use.input?.file_path
-        if (typeof file !== 'string' || use.isError === true) continue
-        if (use.tool === 'Read' && MEMORY_FILE.test(file)) {
-          out.set(file, { path: file, kind: 'project', chars: use.text?.length ?? 0 })
+// What the scans so far have covered, so that each one reads only what the conversation gained since. A hot reload
+// starts these over, and so does everything that empties the `nested` list.
+const readTo = new Map<string, string>() // conversation ('' is the main one) -> the row it was read to
+const agents = new Set<string>()
+const dirsToWalk = new Set<string>()
+const walked = new Set<string>()
+const known = new Map<string, Loaded>()
+let hasNews = false
+
+const forget = () => {
+  for (const one of [readTo, agents, dirsToWalk, walked, known]) one.clear()
+  hasNews = false
+}
+
+const isAnswered = (use: ToolUse) => use.text !== undefined || use.isError === true
+
+const newRows = async ($: Scan, agentId?: string): Promise<readonly Message[]> => {
+  const id = agentId ?? ''
+  const who = agentId === undefined ? {} : { agentId }
+  const after = readTo.get(id)
+  const rows =
+    (after === undefined ? undefined : await messagesOf($, { ...who, after })) ??
+    (await messagesOf($, { ...who, last: 600 })) ??
+    []
+  // A call still running is answered in its own row later, so the next read starts before the first such row.
+  const open = rows.findIndex(row => (row.toolUses ?? []).some(use => !isAnswered(use)))
+  const upTo = open < 0 ? rows[rows.length - 1] : rows[open - 1]
+  if (upTo?.uuid !== undefined) readTo.set(id, upTo.uuid)
+
+  return rows
+}
+
+const learn = (one: Loaded) => {
+  const had = known.get(one.path)
+  if (had !== undefined && had.chars === one.chars) return
+  known.set(one.path, one)
+  hasNews = true
+}
+
+const take = (rows: readonly Message[]) => {
+  for (const row of rows) {
+    for (const use of row.toolUses ?? []) {
+      if (use.agentId !== undefined) agents.add(use.agentId)
+      const file = use.input?.file_path
+      if (typeof file !== 'string' || use.isError === true) continue
+      const dir = file.slice(0, file.lastIndexOf('/'))
+      if (MEMORY_FILE.test(file)) {
+        if (use.tool === 'Read' && isAnswered(use)) {
+          learn({ path: file, kind: 'project', chars: use.text?.length ?? 0 })
         }
-        if (['Read', 'Edit', 'Write'].includes(use.tool)) dirs.add(file.slice(0, file.lastIndexOf('/')))
+        // A new instructions file counts for every folder below it: walk those again.
+        if (use.tool === 'Write') {
+          for (const one of walked) if (`${one}/`.startsWith(`${dir}/`)) walked.delete(one)
+        }
       }
+      if (['Read', 'Edit', 'Write'].includes(use.tool) && !walked.has(dir)) dirsToWalk.add(dir)
     }
   }
-  await take(await messagesOf($))
-  for (const id of agents) await take(await messagesOf($, id))
-  for (const dir of [...dirs].slice(0, 40)) {
+}
+
+const scanTranscript = async ($: Scan) => {
+  take(await newRows($))
+  for (const id of agents) take(await newRows($, id))
+  const dirs = [...dirsToWalk].slice(0, 40)
+  if (dirs.length === 0) return
+  const below = await $.session.root()
+  for (const dir of dirs) {
     try {
-      for (const one of toLoaded(
-        await $.fs.ancestors({ names: NAMES, of: `${dir}/_`, below: await $.session.root() }),
-        'project',
-      )) {
-        out.set(one.path, one)
-      }
+      for (const one of toLoaded(await $.fs.ancestors({ names: NAMES, of: `${dir}/_`, below }), 'project')) learn(one)
     } catch {
       // A folder outside the project or one the session may not read has no nested files to show.
     }
+    dirsToWalk.delete(dir)
+    walked.add(dir)
   }
-
-  return [...out.values()]
 }
 
 const same = (a: Loaded[], b: Loaded[]) => a.length === b.length && a.every((one, i) => one.path === b[i].path)
 const merge = (prev: Loaded[], more: Loaded[]) => [...prev.filter(one => !more.some(m => m.path === one.path)), ...more]
 
-const scan = async ($: Scan & StateHost) => {
-  const found = await scanTranscript($)
-  if (found.length > 0) {
-    await update($, nested, prev => (same(prev, merge(prev, found)) ? prev : merge(prev, found)))
-  }
+const scanOnce = async ($: Scan & StateHost) => {
+  await scanTranscript($)
+  if (!hasNews) return
+  const found = [...known.values()]
+  await update($, nested, prev => (same(prev, merge(prev, found)) ? prev : merge(prev, found)))
+  hasNews = false
 }
 
-// The same look-up as at the start of a session and after each turn, run on demand.
+// One at a time: two at once would both read on from the same row.
+let scanning: Promise<void> = Promise.resolve()
+const scan = ($: Scan & StateHost) => {
+  scanning = scanning.catch(() => undefined).then(() => scanOnce($))
+  return scanning
+}
+
+// The same look-up as at the start of a session and after each turn, run on demand and from the beginning.
 const refresh = async ($: Scan & StateHost) => {
   const found = await discover($)
   if (found.length > 0) {
     await update($, files, prev => merge(prev, found))
   }
+  forget()
   await scan($)
 }
 
@@ -279,6 +332,7 @@ export const register: Register = (on, options) => {
     await update($, files, () => loaded)
     // prompt.context fires at the start of a conversation and after compaction or /clear;
     // lazily loaded files are re-attached after that, so start the nested list over.
+    forget()
     await update($, nested, () => [])
 
     return out
