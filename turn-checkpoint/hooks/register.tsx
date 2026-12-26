@@ -1,14 +1,34 @@
 import { atom, read, update } from 'claude-code'
-import type { Register } from 'claude-code'
+import type { EngineInterface, Register } from 'claude-code'
 
 import type { Turn } from '../types'
 
-const turns = atom({ plugin: 'turn-checkpoint', key: 'turns' } as const, [])
+// The list holds no file text: each original is a value of its own, so saving one writes that file alone and not every
+// original kept so far. The shape tag sets aside the lists of versions that kept the text inside.
+const turns = atom({ plugin: 'turn-checkpoint', key: 'turns' } as const, [], { shape: 'originals-apart' })
+const originals = { plugin: 'turn-checkpoint', key: 'originals' } as const
 
-const WRITERS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
+const WRITERS = /^(?:Edit|Write|MultiEdit|NotebookEdit)$/
 
-const size = (list: Turn[]) =>
-  list.reduce((sum, t) => sum + t.snaps.reduce((s, one) => s + (one.original?.length ?? 0), 0), 0)
+const size = (list: Turn[]) => list.reduce((sum, t) => sum + t.snaps.reduce((s, one) => s + one.size, 0), 0)
+
+type Host = Pick<EngineInterface, 'state'>
+
+// Applies `change` to the list and empties the originals of the turns it dropped (a value cannot be deleted).
+const keep = async ($: Host, change: (list: Turn[]) => Turn[]) => {
+  let gone: Turn[] = []
+  await update($, turns, list => {
+    const kept = change(list)
+    gone = list.filter(t => !kept.some(one => one.no === t.no))
+    return kept
+  })
+  for (const snap of gone.flatMap(t => t.snaps)) {
+    if (snap.size > 0) await $.state.set({ ...originals, id: snap.id }, '')
+  }
+}
+
+// Saves under way, by id: a second edit of the same file waits for the first one's save and makes none of its own.
+const saving = new Map<string, Promise<void>>()
 
 export const register: Register = (on, options) => {
   const maxTurns = Math.max(1, Number(options.maxTurns ?? 20))
@@ -24,37 +44,42 @@ export const register: Register = (on, options) => {
 
   on('prompt.submit', async ($, e, next) => {
     if (e.command === undefined) {
-      counter += 1
-      const no = counter
       const at = await $.clock.now()
-      await update($, turns, list => [...list, { no, at, prompt: e.text.slice(0, 60), snaps: [] }].slice(-maxTurns))
+      // The list outlives a hot reload and the counter does not: go on from whichever is ahead.
+      const list = await read($, turns)
+      counter = Math.max(counter, list[list.length - 1]?.no ?? 0) + 1
+      const no = counter
+      await keep($, all => [...all, { no, at, prompt: e.text.slice(0, 60), snaps: [] }].slice(-maxTurns))
     }
 
     return next(e)
   })
 
-  on('tool.call', async ($, e, next) => {
-    if (WRITERS.has(e.tool)) {
-      const input = e as unknown as Record<string, unknown>
-      const path = String(input.file_path ?? input.notebook_path ?? '')
-      const list = await read($, turns)
-      const current = list[list.length - 1]
-      if (path !== '' && current !== undefined && !current.snaps.some(one => one.path === path)) {
-        let original: string | null = null
+  on('tool.call', { tool: WRITERS }, async ($, e, next) => {
+    const input = e as unknown as Record<string, unknown>
+    const path = String(input.file_path ?? input.notebook_path ?? '')
+    const list = await read($, turns)
+    const current = list[list.length - 1]
+    if (path !== '' && current !== undefined && !current.snaps.some(one => one.path === path)) {
+      const id = `${current.no}:${path}`
+      const save = async () => {
+        let original: string | undefined
         try {
           original = await $.fs.read(path)
         } catch {
           // The file does not exist yet: the turn creates it.
         }
-        await update($, turns, all =>
-          all.map(t => (t.no === current.no ? { ...t, snaps: [...t.snaps, { path, original }] } : t)),
-        )
-        await update($, turns, all => {
-          let kept = all
+        if (original !== undefined) await $.state.set({ ...originals, id }, original)
+        const snap = { path, id, size: original?.length ?? 0, isNew: original === undefined }
+        await keep($, all => {
+          let kept = all.map(t => (t.no === current.no ? { ...t, snaps: [...t.snaps, snap] } : t))
           while (kept.length > 1 && size(kept) > maxBytes) kept = kept.slice(1)
           return kept
         })
       }
+      const running = saving.get(id) ?? save().finally(() => saving.delete(id))
+      saving.set(id, running)
+      await running
     }
 
     return next(e)
@@ -80,14 +105,15 @@ export const register: Register = (on, options) => {
     const restored: string[] = []
     const created: string[] = []
     for (const snap of target.snaps) {
-      if (snap.original === null) {
+      if (snap.isNew) {
         created.push(snap.path)
       } else {
-        await $.fs.write(snap.path, snap.original)
+        const { value } = await $.state.get({ ...originals, id: snap.id })
+        await $.fs.write(snap.path, value ?? '')
         restored.push(snap.path)
       }
     }
-    await update($, turns, all => all.filter(t => t.no !== target.no))
+    await keep($, all => all.filter(t => t.no !== target.no))
 
     return {
       text: [
