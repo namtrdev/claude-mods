@@ -58,6 +58,11 @@
       "name": "session-search",
       "source": "./session-search",
       "description": "Search your sessions by message or title, click to open one"
+    },
+    {
+      "name": "session-works",
+      "source": "./session-works",
+      "description": "List your sessions, mark them done, archive them, click to open one"
     }
   ]
 }

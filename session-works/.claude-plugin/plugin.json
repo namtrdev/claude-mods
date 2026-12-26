@@ -1,0 +1,11 @@
+{
+  "name": "session-works",
+  "version": "0.1.0",
+  "description": "List your Claude Code sessions, mark them done, archive them, and open the one you click.",
+  "types": "./types/index.d.ts",
+  "author": {
+    "name": "Jackie"
+  },
+  "license": "MIT",
+  "keywords": ["claude-code", "mod"]
+}
