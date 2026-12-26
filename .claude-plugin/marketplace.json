@@ -53,6 +53,11 @@
       "name": "localhost-servers",
       "source": "./localhost-servers",
       "description": "Localhost servers by Claude Code session, with STOP and TERMINATE"
+    },
+    {
+      "name": "session-search",
+      "source": "./session-search",
+      "description": "Search your sessions by message or title, click to open one"
     }
   ]
 }

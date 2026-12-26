@@ -1,6 +1,6 @@
 # Claude Code mods by Jackie
 
-Ten mods for Claude Code: privacy and safety guards, a replay pane, usage, context and localhost-server bands.
+Eleven mods for Claude Code: privacy and safety guards, a replay pane, session search, usage, context and localhost-server bands.
 
 | Mod | What it does |
 |---|---|
@@ -14,6 +14,7 @@ Ten mods for Claude Code: privacy and safety guards, a replay pane, usage, conte
 | `turn-checkpoint` | Saves the original of every file a turn edits before it is changed. |
 | `prompt-cache-meter` | A band above the prompt that shows token usage and prompt-cache status: hit ratio, a countdown to expiry, and warnings. The prompt cache lowers cost and latency; it does not save context window. |
 | `localhost-servers` | A band above the prompt that lists the localhost servers listening now, grouped by the Claude Code session that owns them, with STOP (SIGTERM) and TERMINATE (SIGKILL) buttons on every row. |
+| `session-search` | Claude Search: a pane that searches your sessions by message, title or both, filters active and archived ones, and opens the session you click. |
 
 ## Install
 
